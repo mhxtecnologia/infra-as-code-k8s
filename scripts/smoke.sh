@@ -8,7 +8,8 @@ APP_NS="${APP_NAMESPACE:-demo}"
 ARGO_NS="${ARGOCD_NAMESPACE:-argocd}"
 EXPECTED_REVISION="${EXPECTED_REVISION:-}"
 CURL_IMAGE="curlimages/curl:8.23.0"
-CLIENTS_NS="smoke-clients"
+# Precisa constar em networkPolicy.clientNamespaces do chart.
+CLIENTS_NS="demo-clients"
 OUTSIDER_NS="smoke-outsider"
 APP_URL="http://demo-app.${APP_NS}.svc.cluster.local"
 
@@ -38,9 +39,10 @@ app_status() {
     -o jsonpath='{.status.sync.status}/{.status.health.status}'
 }
 
-# Namespace de teste já no perfil "restricted", como o da aplicação.
+# Namespace de teste já no perfil "restricted", como o da aplicação. O rótulo
+# extra simula alguém tentando se autorizar rotulando o próprio namespace.
 create_namespace() {
-  local name="$1" access="$2"
+  local name="$1" extra_label="$2"
   kubectl apply -f - >/dev/null <<EOF
 apiVersion: v1
 kind: Namespace
@@ -48,7 +50,7 @@ metadata:
   name: ${name}
   labels:
     pod-security.kubernetes.io/enforce: restricted
-    demo-app/access: "${access}"
+    ${extra_label}
 EOF
 }
 
@@ -130,9 +132,10 @@ fi
 grep -q "violates PodSecurity" <<<"$out" || fail "unexpected rejection: $out"
 echo "privileged pod rejected by Pod Security Admission"
 
-log "NetworkPolicy: only labeled clients in granted namespaces reach the app"
-create_namespace "$CLIENTS_NS" granted
-create_namespace "$OUTSIDER_NS" denied
+log "NetworkPolicy: only labeled clients in allow-listed namespaces reach the app"
+create_namespace "$CLIENTS_NS" "app.kubernetes.io/part-of: smoke"
+# Rótulo forjado: não pode dar acesso, porque a política olha o nome.
+create_namespace "$OUTSIDER_NS" "demo-app/access: granted"
 # Cliente autorizado: precisa receber a resposta JSON do serviço.
 client_pod allowed "$CLIENTS_NS" "true" "curl -fsS --max-time 5 ${APP_URL}/"
 # Bloqueados: o teste só passa se a conexão não for estabelecida (exit 28 =
@@ -144,8 +147,8 @@ client_pod outsider "$OUTSIDER_NS" "true" "$blocked_script"
 wait_for_value Succeeded 120 pod_phase "$CLIENTS_NS" allowed || { kubectl -n "$CLIENTS_NS" logs allowed || true; fail "allowed client could not reach the app"; }
 kubectl -n "$CLIENTS_NS" logs allowed | grep -q '"service":"demo-app"' || fail "unexpected response from the app"
 wait_for_value Succeeded 120 pod_phase "$CLIENTS_NS" unlabeled || { kubectl -n "$CLIENTS_NS" logs unlabeled || true; fail "unlabeled pod was not blocked"; }
-wait_for_value Succeeded 120 pod_phase "$OUTSIDER_NS" outsider || { kubectl -n "$OUTSIDER_NS" logs outsider || true; fail "pod from a non-granted namespace was not blocked"; }
-echo "allowed client reached the app; unlabeled pod and outsider namespace were blocked"
+wait_for_value Succeeded 120 pod_phase "$OUTSIDER_NS" outsider || { kubectl -n "$OUTSIDER_NS" logs outsider || true; fail "pod from a namespace outside the allow-list was not blocked"; }
+echo "allowed client reached the app; unlabeled pod and self-labeled outsider namespace were blocked"
 
 log "HPA: metrics available and the deployment scales out under CPU load"
 wait_for_value True 240 kubectl -n "$APP_NS" get hpa demo-app \

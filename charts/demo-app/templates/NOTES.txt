@@ -1,7 +1,7 @@
 demo-app {{ .Chart.AppVersion }} deployed to namespace {{ .Release.Namespace }}.
 
-Only pods labeled {{ toJson .Values.networkPolicy.clientPodLabels }} in namespaces
-labeled {{ toJson .Values.networkPolicy.clientNamespaceLabels }} can reach it.
+Only pods labeled {{ toJson .Values.networkPolicy.clientPodLabels }} in the namespaces
+{{ toJson .Values.networkPolicy.clientNamespaces }} can reach it.
 
 Quick check from your machine:
   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "demo-app.fullname" . }} 8080:{{ .Values.service.port }}

@@ -70,8 +70,10 @@ flowchart LR
   no privilege escalation, all capabilities dropped, read-only root filesystem, no
   service account token, distroless image without a shell.
 - **Zero-trust networking.** A default-deny policy (ingress and egress) for the whole
-  namespace, plus one policy that lets only pods labeled `demo-app/client=true`, in
-  namespaces labeled `demo-app/access=granted`, reach the HTTP port. The app opens no
+  namespace, plus one policy that lets only pods labeled `demo-app/client=true`, in an
+  allow-list of namespaces, reach the HTTP port. Namespaces are matched on
+  `kubernetes.io/metadata.name`, which the API server sets and nobody can change, rather
+  than on a custom label that any namespace owner could put on their own namespace. The app opens no
   connections, so no egress is allowed at all. kind's default CNI (kindnet) enforces
   NetworkPolicy, and the smoke test checks both the allowed and the blocked paths.
 - **Probes that mean something.** `startupProbe` guards slow starts, `livenessProbe` hits a
@@ -124,8 +126,9 @@ The smoke test verifies, on a real cluster:
 
 1. Argo CD's root and `demo-app` Applications are `Synced/Healthy` **at the commit under test**.
 2. The namespace enforces Pod Security `restricted` and the API server rejects a privileged pod.
-3. A labeled client in a granted namespace gets a response; an unlabeled pod in that namespace
-   and a labeled pod in a non-granted namespace are blocked by NetworkPolicy.
+3. A labeled client in an allow-listed namespace gets a response; an unlabeled pod in that
+   namespace, and a labeled pod in a namespace that forged an "access granted" label, are both
+   blocked by NetworkPolicy.
 4. The HPA receives metrics from metrics-server and scales the Deployment out under CPU load.
 5. Deleting the Service by hand is undone by Argo CD's self-heal.
 

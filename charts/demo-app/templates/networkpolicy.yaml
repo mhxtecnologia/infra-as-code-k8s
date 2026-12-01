@@ -30,9 +30,15 @@ spec:
     - Ingress
   ingress:
     - from:
+        # Namespaces escolhidos pelo nome (rótulo kubernetes.io/metadata.name,
+        # gravado pelo API server e imutável), e não por um rótulo que o dono
+        # de qualquer namespace poderia aplicar em si mesmo.
         - namespaceSelector:
-            matchLabels:
-              {{- toYaml .Values.networkPolicy.clientNamespaceLabels | nindent 14 }}
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values:
+                  {{- toYaml .Values.networkPolicy.clientNamespaces | nindent 18 }}
           podSelector:
             matchLabels:
               {{- toYaml .Values.networkPolicy.clientPodLabels | nindent 14 }}

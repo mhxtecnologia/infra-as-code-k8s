@@ -44,12 +44,12 @@ podDisruptionBudget:
 
 networkPolicy:
   enabled: true
-  # Quem pode chamar o serviço: pods com o rótulo de cliente, em namespaces
-  # com o rótulo de acesso. Todo o resto do namespace nega por padrão.
+  # Quem pode chamar o serviço: pods com o rótulo de cliente, somente nos
+  # namespaces listados pelo nome. Todo o resto nega por padrão.
   clientPodLabels:
     demo-app/client: "true"
-  clientNamespaceLabels:
-    demo-app/access: "granted"
+  clientNamespaces:
+    - demo-clients
 
 probes:
   startup:
