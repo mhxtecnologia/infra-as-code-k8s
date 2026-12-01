@@ -1,0 +1,148 @@
+# Integração contínua: lint e validação do Terraform, plano com estado remoto,
+# lint/validação dos manifests, checkov, testes da aplicação e um cluster kind
+# de verdade com Argo CD sincronizando o commit em teste.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TERRAFORM_VERSION: "1.17.2"
+  TFLINT_VERSION: "v0.66.0"
+  HELM_VERSION: "v3.22.1"
+  K8S_VERSION: "1.34.11"
+  KUBECONFORM_IMAGE: ghcr.io/yannh/kubeconform:v0.8.0
+  CHECKOV_IMAGE: bridgecrew/checkov:3.4.14
+  CRD_SCHEMAS: https://raw.githubusercontent.com/datreeio/CRDs-catalog/b50f3fbc45169a14b6d2d3f767b32fd96ef4a3fa/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
+  TF_IN_AUTOMATION: "1"
+
+jobs:
+  terraform:
+    name: Terraform fmt, validate and tflint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive -diff terraform
+      - name: terraform validate
+        run: |
+          for dir in terraform/stacks/* terraform/modules/*; do
+            echo "::group::$dir"
+            # Nas stacks o lock é versionado e não pode mudar no CI.
+            lock=""
+            if [ -f "$dir/.terraform.lock.hcl" ]; then lock="-lockfile=readonly"; fi
+            terraform -chdir="$dir" init -backend=false -input=false $lock
+            terraform -chdir="$dir" validate
+            echo "::endgroup::"
+          done
+      - uses: terraform-linters/setup-tflint@v6
+        with:
+          tflint_version: ${{ env.TFLINT_VERSION }}
+      - run: tflint --init
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: tflint --recursive --config "$GITHUB_WORKSPACE/.tflint.hcl" --format compact
+
+  plan:
+    name: Terraform plan (remote state in PostgreSQL)
+    runs-on: ubuntu-latest
+    env:
+      TF_CLI_ARGS: "-no-color"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - name: terraform plan (cluster stack)
+        run: |
+          make plan | tee plan.txt
+          {
+            echo '### terraform plan — cluster stack'
+            echo '```'
+            sed -n '/Terraform will perform/,$p' plan.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  manifests:
+    name: Helm lint, kubeconform and checkov
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - run: helm lint --strict charts/demo-app
+      - run: helm lint --strict gitops/apps
+      - name: Render charts
+        run: |
+          mkdir -p rendered
+          helm template demo-app charts/demo-app --namespace demo > rendered/demo-app.yaml
+          helm template root gitops/apps --namespace argocd > rendered/gitops-apps.yaml
+      - name: kubeconform
+        run: >
+          docker run --rm -v "$PWD:/work" -w /work "$KUBECONFORM_IMAGE"
+          -strict -summary -kubernetes-version "$K8S_VERSION"
+          -schema-location default -schema-location "$CRD_SCHEMAS"
+          rendered/
+      - name: checkov
+        run: docker run --rm -v "$PWD:/work" -w /work "$CHECKOV_IMAGE" --config-file .checkov.yaml
+      - name: shellcheck
+        run: docker run --rm -v "$PWD:/work" -w /work koalaman/shellcheck:v0.11.0 scripts/smoke.sh
+
+  app:
+    name: Demo app tests and image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: app/go.mod
+          cache: false
+      - run: go vet ./...
+        working-directory: app
+      - run: go test -race -count=1 -cover ./...
+        working-directory: app
+      - run: docker build --tag demo-app:ci app
+
+  e2e:
+    name: kind cluster + Argo CD smoke test
+    needs: [terraform, manifests, app]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Em PR, o Argo CD sincroniza o commit do PR; no push, o próprio commit.
+      REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+      REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - name: make up (state, image, cluster, platform, smoke)
+        run: make up REPO_URL="$REPO_URL" TARGET_REVISION="$REVISION" EXPECTED_REVISION="$REVISION"
+      - name: Diagnostics on failure
+        if: failure()
+        env:
+          KUBECONFIG: ${{ github.workspace }}/terraform/stacks/cluster/.kubeconfig
+        run: |
+          kubectl get nodes -o wide || true
+          kubectl get pods,svc,hpa,networkpolicy -A || true
+          kubectl -n argocd get applications -o yaml || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -n 60 || true
+      - name: make down
+        if: always()
+        run: make down || true

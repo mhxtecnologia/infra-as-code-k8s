@@ -1,0 +1,34 @@
+# Application do demo-app: o Argo CD renderiza o chart deste repositório na
+# revisão recebida e corrige sozinho qualquer desvio feito no cluster.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: demo-app
+  namespace: {{ .Release.Namespace }}
+spec:
+  project: demo
+  source:
+    repoURL: {{ .Values.repoURL | quote }}
+    targetRevision: {{ .Values.revision | quote }}
+    path: {{ .Values.demoApp.chartPath | quote }}
+    helm:
+      releaseName: demo-app
+      valuesObject:
+        {{- toYaml .Values.demoApp.values | nindent 8 }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ .Values.demoApp.namespace | quote }}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      # O namespace é do Terraform (PodSecurity + quota), não do Argo CD.
+      - CreateNamespace=false
+      - PruneLast=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

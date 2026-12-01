@@ -1,0 +1,72 @@
+# Valores padrão do chart demo-app. O ambiente local sobrescreve o que precisa
+# pela Application do Argo CD (gitops/apps/values.yaml).
+
+image:
+  repository: demo-app
+  # Imagem local, copiada para os nós do kind pelo Terraform (kind_load).
+  # Tag vazia = appVersion do Chart.yaml.
+  tag: ""
+  # Prefira fixar por digest (repository@sha256:...) em ambientes reais.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+fullnameOverride: ""
+
+# Usado apenas quando o HPA está desligado.
+replicaCount: 2
+
+service:
+  type: ClusterIP
+  port: 80
+
+containerPort: 8080
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 32Mi
+  limits:
+    cpu: 250m
+    memory: 64Mi
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 70
+  # Espera 2 min de CPU baixa antes de reduzir réplicas, para não oscilar.
+  scaleDownStabilizationSeconds: 120
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+networkPolicy:
+  enabled: true
+  # Quem pode chamar o serviço: pods com o rótulo de cliente, em namespaces
+  # com o rótulo de acesso. Todo o resto do namespace nega por padrão.
+  clientPodLabels:
+    demo-app/client: "true"
+  clientNamespaceLabels:
+    demo-app/access: "granted"
+
+probes:
+  startup:
+    periodSeconds: 2
+    failureThreshold: 15
+  liveness:
+    periodSeconds: 10
+    failureThreshold: 3
+  readiness:
+    periodSeconds: 5
+    failureThreshold: 2
+
+# Tempo para o Service tirar o pod dos endpoints antes do SIGTERM.
+preStopSleepSeconds: 5
+terminationGracePeriodSeconds: 30
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []

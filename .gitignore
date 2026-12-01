@@ -1,0 +1,14 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+# Lock só nas stacks (raízes); módulos herdam o da raiz.
+terraform/modules/**/.terraform.lock.hcl
+# Kubeconfig gerado pelo kind: contém a chave do admin do cluster.
+.kubeconfig
+# Segredos locais
+.env
+# Manifests renderizados para lint
+rendered/

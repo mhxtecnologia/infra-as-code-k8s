@@ -1,0 +1,29 @@
+# Projeto do Argo CD com privilégio mínimo: só este repositório, só o
+# namespace da aplicação, nenhum recurso de escopo de cluster e apenas os
+# tipos que o chart demo-app usa.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: demo
+  namespace: {{ .Release.Namespace }}
+spec:
+  description: Demo workload managed by GitOps.
+  sourceRepos:
+    - {{ .Values.repoURL | quote }}
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: {{ .Values.demoApp.namespace | quote }}
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: ServiceAccount
+    - group: ""
+      kind: Service
+    - group: apps
+      kind: Deployment
+    - group: autoscaling
+      kind: HorizontalPodAutoscaler
+    - group: policy
+      kind: PodDisruptionBudget
+    - group: networking.k8s.io
+      kind: NetworkPolicy

@@ -1,0 +1,10 @@
+apiVersion: v2
+name: demo-app
+description: Demo HTTP service hardened for a Pod Security "restricted" namespace.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.30.0-0"
+home: https://github.com/mhxtecnologia/infra-as-code-k8s
+maintainers:
+  - name: Matheus Henrique Takeuchi

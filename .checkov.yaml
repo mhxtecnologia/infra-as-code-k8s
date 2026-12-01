@@ -1,0 +1,25 @@
+# checkov: Terraform, manifests renderizados (rendered/), Dockerfile, GitHub
+# Actions e segredos. Os templates crus dos charts ficam de fora: o que vale
+# é o YAML que chega ao cluster, gerado por "make render".
+directory:
+  - .
+framework:
+  - terraform
+  - kubernetes
+  - dockerfile
+  - github_actions
+  - secrets
+skip-path:
+  - charts
+  - gitops
+compact: true
+quiet: true
+skip-check:
+  # HEALTHCHECK do Docker: quem checa a saúde é o kubelet (startup, liveness e
+  # readiness no chart), e a imagem distroless não tem shell nem curl.
+  - CKV_DOCKER_2
+  # pullPolicy Always e digest: a imagem é construída na máquina e copiada para
+  # os nós do kind (kind_load), sem registry. Num registry real, o chart aceita
+  # image.digest e pullPolicy Always pelos values.
+  - CKV_K8S_15
+  - CKV_K8S_43

@@ -1,0 +1,4 @@
+# Arquivos que não entram no pacote do chart.
+.DS_Store
+*.tmp
+ci/

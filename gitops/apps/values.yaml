@@ -1,0 +1,17 @@
+# Valores do app of apps. A Application raiz (criada pelo Terraform) injeta
+# repoURL e revision, para o CI sincronizar exatamente o commit em teste.
+repoURL: https://github.com/mhxtecnologia/infra-as-code-k8s.git
+revision: main
+
+demoApp:
+  namespace: demo
+  chartPath: charts/demo-app
+  # Valores do chart demo-app neste ambiente (cluster kind local).
+  values:
+    image:
+      repository: demo-app
+      tag: "0.1.0"
+      pullPolicy: IfNotPresent
+    autoscaling:
+      minReplicas: 2
+      maxReplicas: 5
