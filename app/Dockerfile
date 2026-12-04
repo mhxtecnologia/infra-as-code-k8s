@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Build estático em duas etapas: o binário final roda numa imagem distroless,
 # sem shell, como usuário não-root (65532).
-FROM golang:1.26-alpine AS build
+FROM golang:1.27-alpine AS build
 ARG VERSION=dev
 WORKDIR /src
 COPY go.mod ./
